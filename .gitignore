@@ -1,0 +1,30 @@
+# MATLAB backup and autosave files
+*.asv
+*.autosave
+
+# MATLAB temporary and cache files
+*.mex*
+*.log
+*.tmp
+*.bak
+*~
+
+# MATLAB workspace files
+*.mat        # Only ignore if not essential; remove this line if you want to track .mat files
+*.fig        # MATLAB figure files (optional)
+
+# Simulink and generated files
+*.slxc
+*.slx
+*.mdl
+*.mdlp
+*.autosave
+
+# Build artifacts
+build/
+codegen/
+html/
+*.dll
+*.so
+*.dylib
+*.exe

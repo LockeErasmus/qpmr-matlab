@@ -1,24 +1,47 @@
-function [roots, varargout] = QPmR(varargin)
-% TODO documentation
+function [R, Y] = QPmR(region, varargin)
 
-% Custom check: is function handle and vector
-isFuncMode = @(x) isa(x, 'function_handle') && isvector(varargin{2});
-isMatrixMode = @(x) ismatrix(varargin{1}) && ismatrix(varargin{2}) && isvector(varargin{3});
 
+
+% -----------------------
 % --- Parse arguments ---
+% -----------------------
+
+% We want to keep compatiblity such that everything that was running in
+% previous version of QPmR version from 2012 should run in the same way
+
+if isa(varargin{1}, 'function_handle')
+    mode = "callable";
+    func = varargin{1}; % TODO
+    % for function handle, region has to be specified
+    if ~(isnumeric(region) && isreal(region) && isvector(region) && numel(region) == 4 && region(1) < region(2) && region(3) < region(4))
+        error("In the case of function handle, region has to be defined as valid rectangle in complex plane")
+    end
+    rest = varargin(2:end);
+elseif isnumeric(varargin{1}) && numel(varargin) >= 2 && isnumeric(varargin{2})
+    mode = "matrix-vector";
+    P = varargin{1};
+    D = varargin{2}; D = D(:);
+    if ~(isempty(region) || (isnumeric(region) && isreal(region) && isvector(region) && numel(region) == 4 && region(1) < region(2) && region(3) < region(4)) )
+        error("Region has to be defined as valid rectangle in complex plane or empty vector to trigger region heuristic")
+    end
+    rest = varargin(3:end);
+else
+
+    error("Please consult documentation how to properly pass arguments to QPmR")
+end
+
+% We can now use input parser for the `rest` of varargin
 input_parser = inputParser;
 
-% Required
-addRequired(input_parser, 'P', @(x) isnumeric(x) && ismatrix(x) && ~isempty(x));
-addRequired(input_parser, 'D', @(x) isnumeric(x) && isvector(x) && ~isempty(x));
-addOptional(input_parser, 'region', [], @(x) isempty(x) || (isnumeric(x) && isreal(x) && isvector(x) && numel(x) == 4 && x(1) < x(2) && x(3) < x(4)) );
+% Optional - 3 optional arguments identical to QPmR V1
+addOptional(input_parser, 'e', -1, @(x) (x == -1) || (isreal(x) && isscalar(x) && x > 0) );
+addOptional(input_parser, 'ds', -1, @(x) (x == -1) || (isreal(x) && isscalar(x) && x > 0) );
+addOptional(input_parser, 'gr', 0, @(x) (x == 0) || (x == 1) ); % no bool because of compatibility with V1.0
 
-% Optional keyword arguments
-addParameter(input_parser, 'powerOrder', 'ascending', ...
+% Additional keyword arguments specific to QPmR V2
+addParameter(input_parser, 'powerOrder', 'descending', ...
     @(x) ischar(x) && any(strcmp(x, {'ascending', 'descending'})));
 
-addParameter(input_parser, 'ds', -1, @(x) (x == -1) || (isreal(x) && isscalar(x) && x > 0) );
-addParameter(input_parser, 'e', 1e-8, @(x) (isreal(x) && isscalar(x) && x > 0) );
 addParameter(input_parser, 'verbose', false, @(x) islogical(x) && isscalar(x));
 addParameter(input_parser, 'maxGridSize', 16e6, @(x) isreal(x) && isscalar(x) && x >= 16e6);
 
@@ -32,8 +55,8 @@ addParameter(input_parser, 'searchMaxNodes', 100, @(x) mod(x,1) == 0 && isscalar
 addParameter(input_parser, 'searchStrategy', 'BFS', ...
     @(x) ischar(x) && any(strcmp(x, {'DFS', 'BFS'})));
 
-% Parse
-parse(input_parser, varargin{:})
+% Parse `rest` of varargin
+parse(input_parser, rest{:});
 
 % --- Prepare logging function ---
 verbose = input_parser.Results.verbose;
@@ -43,51 +66,13 @@ function log(msg)
     end
 end
 
-% --- Unpack quasi-polynomial and preprocess ---
-P = input_parser.Results.P;
-D = input_parser.Results.D; D = D(:); % make sure delays is column vector
-if length(D) ~= size(P, 1)
-    error('Number of delays (%d) has to match the number of rows of coeficients (%d).', length(D), size(P, 1));
-end
-if strcmp(input_parser.Results.powerOrder, 'descending')
-    P = P(:, end:-1:1); % reverse the columns
-end
-
-% Preprocess: Compress QP such that only unique sorted delays
-[delays, ~, delays_idx] = unique(D);
-coefs = splitapply( @(rows) sum(rows, 1), P, delays_idx );
-% remove leading zero-columns
-last_nonzero_col = find(any(coefs, 1), 1, 'last');
-if isempty(last_nonzero_col)
-    coefs = [];  % all columns are zero
-    error('It seems defined quasi-polynomial is h(s)=0')
-else
-    coefs = coefs(:, 1:last_nonzero_col);
-end
-delays = delays - min(delays); % multiply by exp(-s*tau_min)
-
-% Preprocess: Normalize by highest power coefficient (if several, the one with the smallest delay is used)
-norm_denum_ix = find(coefs(:, end), 1, 'first');
-coefs = coefs / coefs(norm_denum_ix, end);
-
-% Preprocess: Obtain analytical derivative QP
-% Prepare derivative QP
-[n, m] = size(coefs);
-coefs_prime = zeros(size(coefs));
-delays_prime = delays;
-coefs_prime(:, 1) = -delays .* coefs(:, 1);
-% Columns j = 1 to m-1
-for j = 2:m
-    coefs_prime(:, j-1) = coefs_prime(:, j-1) + (j-1) * coefs(:, j);
-    coefs_prime(:, j) = coefs_prime(:, j) - delays .* coefs(:, j);
-end
-
-region = input_parser.Results.region;
 region = region(:)'; % make sure row vector
-ds = input_parser.Results.ds;
-e = input_parser.Results.e;
-ctx.e = e;
+ds = input_parser.Results.ds; % default -1
+e = input_parser.Results.e; % default -1
+gr = input_parser.Results.gr; % default 0
 
+% --- Prepare context `ctx` ---
+ctx.mode = mode;
 ctx.max_grid_size = input_parser.Results.maxGridSize;
 ctx.use_newton_method = input_parser.Results.useNewtonMethod;
 ctx.newton_method_max_iter = input_parser.Results.newtonMethodMaxIter;
@@ -95,23 +80,73 @@ ctx.newton_method_tol = input_parser.Results.newtonMethodTol;
 ctx.use_multiplicity_heuristic = input_parser.Results.useMultiplicityHeuristic;
 ctx.log = @log;
 
-% prepare callables to context
-ctx.coefs = coefs;
-ctx.delays = delays;
-ctx.f = @(s) eval_qp_array(coefs, delays, s);
-ctx.f_prime = @(s) eval_qp_array(coefs_prime, delays_prime, s);
-ctx.f_prime_numerical =  @(s) (ctx.f(s+e) - ctx.f(s-e)) / 1e-8 / 2;
+if mode == "matrix-vector"
+    % --- Unpack quasi-polynomial and preprocess ---
+    D = D(:); % make sure delays is column vector
+    if length(D) ~= size(P, 1)
+        error('Number of delays (%d) has to match the number of rows of coeficients (%d).', length(D), size(P, 1));
+    end
+    if strcmp(input_parser.Results.powerOrder, 'descending')
+        P = P(:, end:-1:1); % reverse the columns
+    end
 
-% --- HEURISTIC - region
-if isempty(region)
-    log('Region was not specified, runnin heuristic (this can be expensive).')
-    region = region_heuristic(coefs, delays, 100); % TODO
-end
+    % Preprocess: Compress QP such that only unique sorted delays
+    [delays, ~, delays_idx] = unique(D);
+    coefs = splitapply( @(rows) sum(rows, 1), P, delays_idx );
+    % remove leading zero-columns
+    last_nonzero_col = find(any(coefs, 1), 1, 'last');
+    if isempty(last_nonzero_col)
+        coefs = [];  % all columns are zero
+        error('It seems defined quasi-polynomial is h(s)=0')
+    else
+        coefs = coefs(:, 1:last_nonzero_col);
+    end
+    delays = delays - min(delays); % multiply by exp(-s*tau_min)
 
-% --- HEURISTIC - ds
-if ds == -1
-    ds = grid_heuristic(coefs, delays, region);
-    log(sprintf('Initial grid step `ds = %g` determined via heuristic', ds))
+    % Preprocess: Normalize by highest power coefficient (if several, the one with the smallest delay is used)
+    norm_denum_ix = find(coefs(:, end), 1, 'first');
+    coefs = coefs / coefs(norm_denum_ix, end);
+
+    % Preprocess: Obtain analytical derivative QP
+    % Prepare derivative QP
+    [n, m] = size(coefs);
+    coefs_prime = zeros(size(coefs));
+    delays_prime = delays;
+    coefs_prime(:, 1) = -delays .* coefs(:, 1);
+    % Columns j = 1 to m-1
+    for j = 2:m
+        coefs_prime(:, j-1) = coefs_prime(:, j-1) + (j-1) * coefs(:, j);
+        coefs_prime(:, j) = coefs_prime(:, j) - delays .* coefs(:, j);
+    end
+    
+    % Solve defaults for `ds`, `e` via heuristic
+    if ds == -1
+        ds = grid_heuristic(coefs, delays, region);
+        log(sprintf('Initial grid step `ds = %g` determined via heuristic', ds))
+    end
+    if e == -1
+        e = min( ds / 1e6, 1e-8); % in V1: e = ds/1e6
+    end
+    % Solve default for `region` via heuristic
+    if isempty(region)
+        log('Region was not specified, running heuristic (this can be expensive).')
+        region = region_heuristic(coefs, delays, 100); % TODO
+    end
+    % Fill context `ctx` fields
+    ctx.e = e;
+    ctx.coefs = coefs;
+    ctx.delays = delays;
+    ctx.f = @(s) eval_qp_array(coefs, delays, s);
+    ctx.f_prime = @(s) eval_qp_array(coefs_prime, delays_prime, s);
+    ctx.f_prime_numerical =  @(s) (ctx.f(s+e) - ctx.f(s-e)) / e / 2;
+else % mode == "function-handle"
+    error("Not Implemented yet")
+    ctx.coefs = [];
+    ctx.delays = [];
+    ctx.f = @(s) eval_qp_array(coefs, delays, s);
+    ctx.f_prime = @(s) eval_qp_array(coefs_prime, delays_prime, s);
+    ctx.f_prime_numerical =  @(s) (ctx.f(s+e) - ctx.f(s-e)) / 1e-8 / 2;
+    % TODO TODO TODO
 end
 
 % --- tree search parameters ----
@@ -160,32 +195,54 @@ for i=1:1:max_iterations
     node.elapsed_time, numel(node.roots), node.status, node.status_message));
 end
 
-% TODO recover solution
+% TODO summary print???
 
-figure();hold on;
-% TODO plot solution
-for i=1:numel(leafs)
-    leaf = leafs(i);
-    
-    if strcmp(leaf.status_message, 'ARGP=0')
-        region = leaf.region;
+% --- recover solution ---
+if isempty(nodes_to_process) %  algorithm succesfull -> stack leaf.roots
+    R = [leafs.roots];
+else % algorithm failed -> keep V1 behaviour
+    R = NaN;
+end
+if nargout > 1 % TODO - Y solution TODO
+    Y.zeros = []; % TODO TODO TODO
+end
+
+% --- plotting results ---
+if gr == 1
+    % GRAPH 0 - V2 solution progress
+    % whether solve was or was not succesfull, this plot can always be plotted
+    figure(); hold on;
+
+    for i=1:numel(leafs)
+        leaf = leafs(i);
+        
+        if strcmp(leaf.status_message, 'ARGP=0')
+            region = leaf.region;
+            fill([region(1) region(2) region(2) region(1)], ...
+              [region(3) region(3) region(4) region(4)],  ...
+              'green', ...
+              'EdgeColor', 'none', ...
+              'FaceAlpha', 0.2);
+        else
+            scatter(real(leaf.roots), imag(leaf.roots), 'Marker', '+', 'MarkerEdgeColor', 'b');
+        end
+    end
+
+    for i=1:numel(nodes_to_process)
+        region = nodes_to_process(i).region;
         fill([region(1) region(2) region(2) region(1)], ...
           [region(3) region(3) region(4) region(4)],  ...
-          'yellow', ...
+          'red', ...
           'EdgeColor', 'none', ...
-          'FaceAlpha', 0.3);
+          'FaceAlpha', 0.2);
+    end
+
+    % graph 1 - roots (line 823 V1)
+    if isnan(R)
     else
-        scatter(real(leaf.roots), imag(leaf.roots), 'Marker', '+', 'MarkerEdgeColor', 'b');
     end
 end
 
-
-% TODO handle plots
-
-% plot(real(contour_z), imag(contour_z))
-% hold on;
-% scatter(real(roots0), imag(roots0));
-% scatter(real(roots), imag(roots));
 end
 
 
