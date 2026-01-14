@@ -60,7 +60,7 @@ parse(input_parser, rest{:});
 
 % --- Prepare logging function ---
 verbose = input_parser.Results.verbose;
-function log(msg)
+function log_func(msg)
     if verbose
         fprintf('%s\n', msg)
     end
@@ -72,13 +72,15 @@ e = input_parser.Results.e; % default -1
 gr = input_parser.Results.gr; % default 0
 
 % --- Prepare context `ctx` ---
-ctx.mode = mode;
-ctx.max_grid_size = input_parser.Results.maxGridSize;
-ctx.use_newton_method = input_parser.Results.useNewtonMethod;
-ctx.newton_method_max_iter = input_parser.Results.newtonMethodMaxIter;
-ctx.newton_method_tol = input_parser.Results.newtonMethodTol;
-ctx.use_multiplicity_heuristic = input_parser.Results.useMultiplicityHeuristic;
-ctx.log = @log;
+ctx = containers.Map();
+ctx('mode') = mode;
+ctx('maxGridSize') = input_parser.Results.maxGridSize;
+ctx('useNewtonMethod') = input_parser.Results.useNewtonMethod;
+ctx('newtonMethodMaxIter') = input_parser.Results.newtonMethodMaxIter;
+ctx('newtonMethodTol') = input_parser.Results.newtonMethodTol;
+ctx('useMultiplicityHeuristic') = input_parser.Results.useMultiplicityHeuristic;
+ctx('log') = @log_func;
+ctx('segments') = nan; % prepare field for segments = delay distribution diagram
 
 if mode == "matrix-vector"
     % --- Unpack quasi-polynomial and preprocess ---
@@ -122,30 +124,32 @@ if mode == "matrix-vector"
     % Solve defaults for `ds`, `e` via heuristic
     if ds == -1
         ds = grid_heuristic(coefs, delays, region);
-        log(sprintf('Initial grid step `ds = %g` determined via heuristic', ds))
+        log_func(sprintf('Initial grid step `ds = %g` determined via heuristic', ds))
     end
     if e == -1
         e = min( ds / 1e6, 1e-8); % in V1: e = ds/1e6
     end
     % Solve default for `region` via heuristic
     if isempty(region)
-        log('Region was not specified, running heuristic (this can be expensive).')
-        region = region_heuristic(coefs, delays, 100); % TODO
+        log_func('Region was not specified, running heuristic (this can be expensive).')
+        region = region_heuristic(ctx, coefs, delays, 100);
     end
     % Fill context `ctx` fields
-    ctx.e = e;
-    ctx.coefs = coefs;
-    ctx.delays = delays;
-    ctx.f = @(s) eval_qp_array(coefs, delays, s);
-    ctx.f_prime = @(s) eval_qp_array(coefs_prime, delays_prime, s);
-    ctx.f_prime_numerical =  @(s) (ctx.f(s+e) - ctx.f(s-e)) / e / 2;
+    ctx('e') = e;
+    ctx('coefs') = coefs;
+    ctx('delays') = delays;
+    f = @(s) eval_qp_array(coefs, delays, s);
+    ctx('f') = f;
+    ctx('f_prime') = @(s) eval_qp_array(coefs_prime, delays_prime, s);
+    ctx('f_prime_numerical') =  @(s) (f(s+e) - f(s-e)) / e / 2;
 else % mode == "function-handle"
-    error("Not Implemented yet")
-    ctx.coefs = [];
-    ctx.delays = [];
-    ctx.f = @(s) eval_qp_array(coefs, delays, s);
-    ctx.f_prime = @(s) eval_qp_array(coefs_prime, delays_prime, s);
-    ctx.f_prime_numerical =  @(s) (ctx.f(s+e) - ctx.f(s-e)) / 1e-8 / 2;
+    error("Not Implemented yet") % TODO
+    ctx('coefs') = [];
+    ctx('delays') = [];
+    f = @(s) eval_qp_array(coefs, delays, s);
+    ctx('f') = f;
+    ctx('f_prime') = @(s) eval_qp_array(coefs_prime, delays_prime, s);
+    ctx('f_prime_numerical') =  @(s) (f(s+e) - f(s-e)) / 1e-8 / 2;
     % TODO TODO TODO
 end
 
@@ -161,10 +165,10 @@ leafs = [];
 % TODO log HEADER
 
 % === HEADER ===
-log(sprintf('%-13s| %-48s| %-48s', '   Progress', 'Region', 'Node'))
-log(sprintf('%-6s|%-6s|%-14s|%-14s|%-14s|%-14s|%-14s', ...
+log_func(sprintf('%-13s| %-48s| %-48s', '   Progress', 'Region', 'Node'))
+log_func(sprintf('%-6s|%-6s|%-14s|%-14s|%-14s|%-14s|%-14s', ...
     ' Iter', ' Queue', ' ds', ' Re_min', ' Re_max', ' Im_min', ' Im_max'))
-log(sprintf('%s', repmat('-', 1, 100)))
+log_func(sprintf('%s', repmat('-', 1, 100)))
 for i=1:1:max_iterations
     if isempty(nodes_to_process)
         break; % algorithm succesfully finished
@@ -189,7 +193,7 @@ for i=1:1:max_iterations
     end
     
     % log progress
-    log(sprintf('%5d |%5d | %12.4e | %12.4e | %12.4e | %12.4e | %12.4e | %3.2f | %4d | %6s | %10s |', ...
+    log_func(sprintf('%5d |%5d | %12.4e | %12.4e | %12.4e | %12.4e | %12.4e | %3.2f | %4d | %6s | %10s |', ...
     i, numel(nodes_to_process), ...
     node.ds, node.region(1), node.region(2), node.region(3), node.region(4), ...
     node.elapsed_time, numel(node.roots), node.status, node.status_message));
@@ -205,42 +209,103 @@ else % algorithm failed -> keep V1 behaviour
 end
 if nargout > 1 % TODO - Y solution TODO
     Y.zeros = []; % TODO TODO TODO
+    Y.ctx = ctx;
+
+    Y.function = ctx();
+end
+
+% --- delay distribution diagram analysis ---
+if ~isfield(ctx, 'segments') || isnan(ctx('segments'))
+    % wrap in this IF statement to avoid double computation if delay
+    % distribution diagram was already calculated inside region heuristic
+    delay_distribution_diagram(ctx, coefs, delays);
 end
 
 % --- plotting results ---
 if gr == 1
-    % GRAPH 0 - V2 solution progress
+    % GRAPH 0 - spectra and partly V3 solution progress (see line 823 V2)
     % whether solve was or was not succesfull, this plot can always be plotted
-    figure(); hold on;
-
+    figure();
+    hold on;
     for i=1:numel(leafs)
         leaf = leafs(i);
-        
-        if strcmp(leaf.status_message, 'ARGP=0')
-            region = leaf.region;
-            fill([region(1) region(2) region(2) region(1)], ...
-              [region(3) region(3) region(4) region(4)],  ...
+        if strcmp(leaf.status_message, 'ARGP=0') % SOLVED, no zeros leaf is green
+            % leaf was solved via argument principle check and we assume 0
+            % roots in this rectangle
+            leaf_region = leaf.region;
+            fill([leaf_region(1) leaf_region(2) leaf_region(2) leaf_region(1)], ...
+              [leaf_region(3) leaf_region(3) leaf_region(4) leaf_region(4)],  ...
               'green', ...
               'EdgeColor', 'none', ...
               'FaceAlpha', 0.2);
-        else
-            scatter(real(leaf.roots), imag(leaf.roots), 'Marker', '+', 'MarkerEdgeColor', 'b');
+        else % SOLVED, zeros present -> just plot the location of zeros
+            plot(real(leaf.roots), imag(leaf.roots), 'ko', ...
+                'MarkerFaceColor',[0 0 0], 'MarkerSize', 2);
         end
     end
-
+    % nodes that were not processed succesfully are colored red, this is
+    % usefull, algorithm can be rerun focusing on these regions
     for i=1:numel(nodes_to_process)
-        region = nodes_to_process(i).region;
-        fill([region(1) region(2) region(2) region(1)], ...
-          [region(3) region(3) region(4) region(4)],  ...
+        leaf_region = nodes_to_process(i).region;
+        fill([leaf_region(1) leaf_region(2) leaf_region(2) leaf_region(1)], ...
+          [leaf_region(3) leaf_region(3) leaf_region(4) leaf_region(4)],  ...
           'red', ...
           'EdgeColor', 'none', ...
           'FaceAlpha', 0.2);
     end
+    title('Quasi-polynomial spectrum');
+    xlabel('\Re(s)');
+    ylabel('\Im(s)');
+    axis(region);
+    grid;
 
-    % graph 1 - roots (line 823 V1)
-    if isnan(R)
-    else
+    % GRAPH 1 - delay distribution diagram - keep as close as possible to V2
+    % unpack delay distribution from context
+    segments = ctx('segments');
+    alphas = ctx('alphas');
+    degrees = ctx('degrees');
+    mask = ctx('mask');
+    
+    figure();
+    tiledlayout(3,1, 'TileSpacing','compact', 'Padding','compact')
+    nexttile(1); hold on;
+    plot(alphas(mask), degrees(mask));
+    
+    scatter(alphas(mask), degrees(mask), 'Marker', '+');
+    scatter(alphas, degrees);
+    title('Spectrum distribution diagram')    
+    grid;
+
+    nexttile([2, 1]);
+    hold on;
+    
+    im_vec = linspace(0.01, region(4), 1000);
+    for j = 1:length(segments)
+        if any(strcmp(segments(j).type, {'retarded', 'advanced'}))
+            segments(j)
+            w = segments(j).unique_abs_w;
+            mu = segments(j).mu;
+            for i=1:length(w)
+                plot( -mu * log(im_vec ./ w(i) ), im_vec, 'r');
+            end
+        else % neutral -> plot bounds for vertical strip
+            xline(segments(j).upper_bound, 'b');
+            xline(segments(j).lower_bound, 'b');
+
+
+        end
     end
+    % graph 1 - roots 
+    if isnan(R) % algorithm failed, partial results already in graph 0
+    else
+        plot(real(R), imag(R), 'ko', ...
+             'MarkerFaceColor',[0 0 0], 'MarkerSize', 2);
+    end
+    title('Quasi-polynomial spectrum');
+    xlabel('\Re(s)');
+    ylabel('\Im(s)');
+    axis(region);
+    grid;    
 end
 
 end
@@ -253,17 +318,17 @@ region = node.region;
 ds = node.ds;
 
 % unpack ctx (context - "things" shared among all nodes)
-f = ctx.f;
-f_prime = ctx.f_prime;
-f_prime_numerical = ctx.f_prime_numerical;
-log = ctx.log;
-e = ctx.e;
+f = ctx('f');
+f_prime = ctx('f_prime');
+f_prime_numerical = ctx('f_prime_numerical');
+log_func = ctx('log');
+e = ctx('e');
 
-max_grid_size = ctx.max_grid_size;
-use_newton_method = ctx.use_newton_method;
-newton_method_max_iter = ctx.newton_method_max_iter;
-newton_method_tol = ctx.newton_method_tol;
-use_multiplicity_heuristic = ctx.use_multiplicity_heuristic;
+max_grid_size = ctx('maxGridSize');
+use_newton_method = ctx('useNewtonMethod');
+newton_method_max_iter = ctx('newtonMethodMaxIter');
+newton_method_tol = ctx('newtonMethodTol');
+use_multiplicity_heuristic = ctx('useMultiplicityHeuristic');
 
 % Solve node
 % ---------------------------------------
@@ -359,7 +424,8 @@ if use_newton_method && ~isempty(roots0)
         if any( abs(dfval) <= 1e-14 )
             break;
         end
-        newton_step = roots_multiplicity .* (fval ./ dfval);
+        % newton_step = roots_multiplicity .* (fval ./ dfval);
+        newton_step = fval ./ dfval;
         max_res = max(abs(newton_step));
         max_fval = max(abs(fval));
         roots = roots - newton_step;
@@ -455,7 +521,7 @@ function ds = grid_heuristic(coefs, delays, region)
     end
 end
 
-function region = region_heuristic(coefs, delays, n)
+function region = region_heuristic(ctx, coefs, delays, n)
     % n=50 ... number of imaginary contours =approx= number of zeros in region
     % assumption: delays are sorted in asceinding order, starting with 0
     % coefs are normalized by the highest power coefficient
@@ -466,7 +532,7 @@ function region = region_heuristic(coefs, delays, n)
     % TODO
 
     % Form Delay Distribution Diagram
-    segments = delay_distribution_diagram(coefs, delays);
+    segments = delay_distribution_diagram(ctx, coefs, delays);
 
     % Obtain the Im_{max} bound, spectra is symetrical by real axis -> Im_{min} = 0 
     im_max = 2 * pi / delays(end) * n;
@@ -541,7 +607,7 @@ function region = region_heuristic(coefs, delays, n)
 
 end
 
-function segments = delay_distribution_diagram(coefs, delays)
+function segments = delay_distribution_diagram(ctx, coefs, delays)
     % assumes compressed sorted QP and at least 2 delays with delay(1) = 0;
     delays = delays(:);
     n = numel(delays);
@@ -638,26 +704,10 @@ function segments = delay_distribution_diagram(coefs, delays)
         end
     end
 
-    plot(alphas(mask), degrees(mask)); hold on;
-    scatter(alphas(mask), degrees(mask), 'Marker', '+');
-    scatter(alphas, degrees);
-
-    
-    figure(); hold on;
-    im_vec = linspace(0.1, 100, 1000);
-    for j=1:length(segments)
-        segments(j)
-        if any(strcmp(segments(j).type, {'retarded', 'advanced'}))
-            w = segments(j).unique_abs_w;
-            mu = segments(j).mu;
-            for i=1:length(w)
-                plot( -mu * log(im_vec / w(i) ), im_vec );
-            end
-        else % neutral
-
-        end
-    end
-
+    ctx('segments') = segments; % assign segments to context field to avoid double computation\
+    ctx('alphas') = alphas;
+    ctx('degrees') = degrees;
+    ctx('mask') = mask;
 end
 
 function x = scalar_newton(f, df, x0, tol, maxit)
@@ -754,13 +804,16 @@ function [centers, multiplicities] = cluster_roots(x, eps)
     % --- Step 1: distance and adjacency matrix ---
     distance_matrix = abs(x.' - x); % pairwise distances
     adjacency_mask = distance_matrix < eps;
+    
+    % TODO - pick one
+    matrix = x.' - x;
+    adjacency_mask = (abs(real(matrix)) < eps) & (abs(imag(matrix)) < eps);
 
     labels = -ones(1, n); % unclassified
-    neighbors = cell(n);
+    neighbors = cell(n,1);
     for i = 1:n
         neighbors{i} = find(adjacency_mask(i, :));
-    end
-    
+    end    
     % --- Step 2: cluster assignment ---
     cluster_id = 0;
     for i=1:n
@@ -794,11 +847,26 @@ function [centers, multiplicities] = cluster_roots(x, eps)
         cluster_mask = (labels == i);
         centers(i) = mean(x(cluster_mask));
         multiplicities(i) = sum(cluster_mask);
-    end    
+    end
 end
 
 
 %% Argument Principle
+% function n = argument_principle(f, f_prime, gamma, gamma_prime, a, b, num_points)
+%     t = linspace(a, b, num_points); % TODO, have edges there
+%     z = gamma(t);
+%     dz = gamma_prime(t);
+%     fz = f(z);
+%     dfz = f_prime(z);
+% 
+%     integrand = zeros(size(fz));
+%     mask = fz~=0;
+%     integrand(mask) = (dfz(mask) ./ fz(mask)) .* dz(mask);
+% 
+%     result = trapz(t, integrand) / (2j * pi);
+%     n = round( abs( real(result) ) );
+% end
+
 function n = argument_principle(f, f_prime, gamma, gamma_prime, a, b, num_points)
     t = linspace(a, b, num_points); % TODO, have edges there
     z = gamma(t);
@@ -806,12 +874,10 @@ function n = argument_principle(f, f_prime, gamma, gamma_prime, a, b, num_points
     fz = f(z);
     dfz = f_prime(z);
 
-    integrand = zeros(size(fz));
-    mask = fz~=0;
-    integrand(mask) = (dfz(mask) ./ fz(mask)) .* dz(mask);
-
-    result = trapz(t, integrand) / (2j * pi);
-    n = round( abs( real(result) ) );
+    tol = 1e-12;
+    fz(abs(fz) < tol) = NaN;
+    theta = unwrap(angle(fz));
+    n = round( ( theta(end)-theta(1) ) / (2*pi) );
 end
 
 function z = gamma_vec_rect(t, x0, y0, width, height)

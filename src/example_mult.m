@@ -28,6 +28,12 @@ coefs = [ ...
 delays = [0, tau];
 delays = delays(:);
 
-region = [-200, 200, 0, 100];
+%%
+clc
+region = [-7, 0, -5, 5];
+QPmR(region, coefs, delays, -1, -1, 1, 'powerOrder', 'ascending', 'verbose', true, ...
+    'useMultiplicityHeuristic', true, 'searchMaxNodes', 50, 'maxGridSize', 128*1e6)
 
-QPmR(region, coefs, delays, -1, -1, 1, 'powerOrder', 'descending', 'verbose', true, 'maxGridSize', 16*1000*1000)
+%%
+% region = [-200, 200, 0, 100];
+% QPmRv1(region, coefs(:, end:-1:1), delays, -1, -1, 1)
