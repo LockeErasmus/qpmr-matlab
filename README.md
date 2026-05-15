@@ -30,8 +30,6 @@ located at `src/QPmR.m` and just run your old code.
 
 ## Implemented Features
 
-
-
 - Matrix-vector input for quasi-polynomials with polynomial coefficients and delays.
 - Function-handle input for general analytic functions.
 - Optional automatic region estimation in matrix-vector mode when `Region = []`.
@@ -40,50 +38,11 @@ located at `src/QPmR.m` and just run your old code.
 - multiplicity heuristic
 - visualization of the spectrum and delay-distribution diagram.
 
-## Syntax
-
-```matlab
-[R, Y] = QPmR(Region, P, D)
-[R, Y] = QPmR(Region, Fun)
-[R, Y] = QPmR(Region, P, D, e, ds, gr)
-[R, Y] = QPmR(Region, Fun, e, ds, gr)
-[R, Y] = QPmR(..., 'Name', Value, ...)
-```
-
-`Region` must be a real vector with four elements:
-
-```matlab
-Region = [real_min real_max imag_min imag_max]
-```
-
-To invoke region heuristic, just pass `Region=[]`.
-
-## Input Formats
-
-### Matrix-vector mode
-
-Use this mode for quasi-polynomials of the form
-
-```matlab
-Q(s) = sum_k p_k(s) * exp(-D(k) * s)
-```
-
-where:
-
-- `P` is an `N x M` matrix of polynomial coefficients.
-- `D` is an `N x 1` vector of delays.
-- Each row of `P` corresponds to one delay term.
-- By default, coefficients are ordered from highest power to constant term.
-- Set `'powerOrder', 'ascending'` if the coefficients are stored as `[a0 a1 ... a_n]`.
-- Delays should be nonnegative and at least one delay should be `0`.
-
-If `Region` is empty in matrix-vector mode, QPmR estimates a search region automatically.
-
-### Function-handle mode
-
-Use this mode for a callable MATLAB function `Fun` that evaluates the target function. In this mode `Region` must be provided explicitly.
-
 ## Quick Start
+
+Copy `QPmR.m` file located at `src/QPmR.m` into your project (next to script you intend to run) and use the function `QPmR`.
+
+For instance
 
 ```matlab
 P = [1 0;
@@ -91,25 +50,34 @@ P = [1 0;
 D = [0; 1];
 Region = [];
 
-[R, Y] = QPmR(Region, P, D, 'verbose', true);
+[R, Y] = QPmR(Region, P, D);
 ```
 
 Example function-handle usage:
 
 ```matlab
 Fun = @(s) s + exp(-s);
-[R, Y] = QPmR([-3 3 0 10]);
+Region = [-3 3 0 10];
+[R, Y] = QPmR(Region, Fun);
 ```
 
-## Legacy Positional Arguments
+### Note on legacy Positional Arguments
 
-The original QPmR positional arguments are still supported:
+The original QPmR V2 positional arguments are still supported:
 
 - `e` - target accuracy. If `e = -1`, the default is chosen automatically.
 - `ds` - grid step. If `ds = -1`, the step is chosen automatically.
 - `gr` - visualization flag. Use `gr = 1` to enable plots.
 
-## Name-Value Options
+For instance, the following syntax for also plotting the results is valid
+
+```matlab
+[R, Y] = QPmR(Region, P, D, -1, -1, 1);
+```
+
+### Name-Value Options
+
+You can control V3 specific behaviour via name-value options.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
