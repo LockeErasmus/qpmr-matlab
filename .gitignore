@@ -28,3 +28,5 @@ html/
 *.so
 *.dylib
 *.exe
+
+examples/journal2026/_generated

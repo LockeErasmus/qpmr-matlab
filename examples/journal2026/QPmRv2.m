@@ -1,4 +1,4 @@
-function [YResult varargout]=QPmRv1(Reg,varargin)
+function [YResult varargout]=QPmRv2(Reg,varargin)
 % Quasi-Polynomial Mapping based Rootfinder. 
 % 
 % QPmR(Region,P,D)
@@ -424,7 +424,7 @@ if isnumeric(varargin{1})
                       display(['Grid s ize reduced from ', num2str(ds), ' to ',num2str(ds/4)])
             end
             ds=ds/3;
-            Yr=QPmRv1(Reg,Funfin,varargin{3},ds,varargin{5},1);
+            Yr=QPmRv2(Reg,Funfin,varargin{3},ds,varargin{5},1);
             if Yr.flag==-2
                 YResult.flag=0;
                 if varargin{5}==1 
@@ -530,7 +530,7 @@ if isnumeric(varargin{1})
        
    if sum((P(:,1)'~=0))>1&rad~=0
        PD=P(:,1);
-       RD=QPmRv1(Reg,PD,Z,varargin{3},varargin{4},varargin{5},1);
+       RD=QPmRv2(Reg,PD,Z,varargin{3},varargin{4},varargin{5},1);
        YResult.DEzeros=RD.zeros;
        YResult.DEflag=RD.flag;
        YResult.DEaccuracy=RD.accuracy;
@@ -671,7 +671,7 @@ else
             dsr=(Reghr(2)-Reghr(1)+Reghr(4)-Reghr(3))/dsr/2;
             
         end
-        Rh=QPmRv1(Reghr,F,e,dsr);
+        Rh=QPmRv2(Reghr,F,e,dsr);
         Rhr=sort(Rh+j*eps);
         Rhro=sort(R+j*eps);
         if ~(isempty(R)&isempty(Rhr))&length(R)==length(Rhr)
@@ -723,7 +723,7 @@ else
             if nargin<7
                 varargin{6}=0;
             end
-            Y=QPmRv1(Reg,F,varargin{2},ds,varargin{4},varargin{5}+1,varargin{6});
+            Y=QPmRv2(Reg,F,varargin{2},ds,varargin{4},varargin{5}+1,varargin{6});
             if Y.flag==-1
                 YResult.flag=0;
                 if varargin{4}==1
@@ -744,7 +744,7 @@ else
                 varargin{6}=0;
             end
                 
-            Y=QPmRv1(Reg,F,varargin{2},ds,varargin{4},1,varargin{6});
+            Y=QPmRv2(Reg,F,varargin{2},ds,varargin{4},1,varargin{6});
             if Y.flag==-2
                 YResult.flag=0;
                 if varargin{4}==1
@@ -774,19 +774,19 @@ else
                 ffg=-2;
             end
             ds=YResult.grid/4;
-            Y1=QPmRv1([Reg(1) Reg(1)+0.5*(Reg(2)-Reg(1)) Reg(3) Reg(3)+0.5*(Reg(4)-Reg(3))],F,varargin{2},ds,ffg,2,1);
+            Y1=QPmRv2([Reg(1) Reg(1)+0.5*(Reg(2)-Reg(1)) Reg(3) Reg(3)+0.5*(Reg(4)-Reg(3))],F,varargin{2},ds,ffg,2,1);
             if varargin{4}==1
                 display('Subregion 2')
             end
-            Y2=QPmRv1([Reg(1) Reg(1)+0.5*(Reg(2)-Reg(1)) Reg(3)+0.5*(Reg(4)-Reg(3))+e Reg(4)],F,varargin{2},ds,ffg,2,1);
+            Y2=QPmRv2([Reg(1) Reg(1)+0.5*(Reg(2)-Reg(1)) Reg(3)+0.5*(Reg(4)-Reg(3))+e Reg(4)],F,varargin{2},ds,ffg,2,1);
             if varargin{4}==1
                 display('Subregion 3')
             end
-            Y3=QPmRv1([Reg(1)+0.5*(Reg(2)-Reg(1))+e Reg(2) Reg(3) Reg(3)+0.5*(Reg(4)-Reg(3))],F,varargin{2},ds,ffg,2,1);
+            Y3=QPmRv2([Reg(1)+0.5*(Reg(2)-Reg(1))+e Reg(2) Reg(3) Reg(3)+0.5*(Reg(4)-Reg(3))],F,varargin{2},ds,ffg,2,1);
             if varargin{4}==1
                 display('Subregion 4')
             end
-            Y4=QPmRv1([Reg(1)+0.5*(Reg(2)-Reg(1))+e Reg(2) Reg(3)+0.5*(Reg(4)-Reg(3))+e Reg(4)],F,varargin{2},ds,ffg,2,1);           
+            Y4=QPmRv2([Reg(1)+0.5*(Reg(2)-Reg(1))+e Reg(2) Reg(3)+0.5*(Reg(4)-Reg(3))+e Reg(4)],F,varargin{2},ds,ffg,2,1);           
             YResult.zeros=sort([Y1.zeros, Y2.zeros, Y3.zeros, Y4.zeros]);
             YResult.flag=Y1.flag*Y2.flag*Y3.flag*Y4.flag;
             YResult.grid=min([Y1.grid, Y2.grid, Y3.grid, Y4.grid]);
@@ -799,19 +799,19 @@ else
                 display('Sub-subregion 1')
             end
             ds=YResult.grid/4;
-            Y1=QPmRv1([Reg(1) Reg(1)+0.5*(Reg(2)-Reg(1)) Reg(3) Reg(3)+0.5*(Reg(4)-Reg(3))],F,varargin{2},ds,0,2,varargin{6});
+            Y1=QPmRv2([Reg(1) Reg(1)+0.5*(Reg(2)-Reg(1)) Reg(3) Reg(3)+0.5*(Reg(4)-Reg(3))],F,varargin{2},ds,0,2,varargin{6});
             if varargin{4}==-2
                 display('Sub-subregion 2')
             end
-            Y2=QPmRv1([Reg(1) Reg(1)+0.5*(Reg(2)-Reg(1)) Reg(3)+0.5*(Reg(4)-Reg(3))+e Reg(4)],F,varargin{2},ds,0,2,varargin{6});
+            Y2=QPmRv2([Reg(1) Reg(1)+0.5*(Reg(2)-Reg(1)) Reg(3)+0.5*(Reg(4)-Reg(3))+e Reg(4)],F,varargin{2},ds,0,2,varargin{6});
             if varargin{4}==-2
                 display('Sub-subregion 3')
             end
-            Y3=QPmRv1([Reg(1)+0.5*(Reg(2)-Reg(1))+e Reg(2) Reg(3) Reg(3)+0.5*(Reg(4)-Reg(3))],F,varargin{2},ds,0,2,varargin{6});
+            Y3=QPmRv2([Reg(1)+0.5*(Reg(2)-Reg(1))+e Reg(2) Reg(3) Reg(3)+0.5*(Reg(4)-Reg(3))],F,varargin{2},ds,0,2,varargin{6});
             if varargin{4}==-2
                 display('Sub-subregion 4')
             end
-            Y4=QPmRv1([Reg(1)+0.5*(Reg(2)-Reg(1))+e Reg(2) Reg(3)+0.5*(Reg(4)-Reg(3))+e Reg(4)],F,varargin{2},ds,0,2,varargin{6});
+            Y4=QPmRv2([Reg(1)+0.5*(Reg(2)-Reg(1))+e Reg(2) Reg(3)+0.5*(Reg(4)-Reg(3))+e Reg(4)],F,varargin{2},ds,0,2,varargin{6});
             YResult.zeros=sort([Y1.zeros, Y2.zeros, Y3.zeros, Y4.zeros]);
             YResult.flag=Y1.flag*Y2.flag*Y3.flag*Y4.flag;
             YResult.grid=min([Y1.grid, Y2.grid, Y3.grid, Y4.grid]);

@@ -1,17 +1,96 @@
 function [R, Y] = QPmR(region, varargin)
+% QPmR V3: Quasi-Polynomial Mapping based Rootfinder
+%
+%   [R, Y] = QPmR(Region, P, D)
+%   [R, Y] = QPmR(Region, Fun)
+%   [R, Y] = QPmR(Region, P, D, e, ds, gr)
+%   [R, Y] = QPmR(Region, Fun, e, ds, gr)
+%   [R, Y] = QPmR(..., 'Name', Value, ...)
+%
+%   QPmR computes all zeros of a quasi-polynomial in a rectangular region of
+%   the complex plane by mapping zero-level curves and adaptively subdividing
+%   the search region when needed.
+%
+%   Region must be a real vector of size 4 in the form:
+%     Region = [real_min real_max imag_min imag_max]
+%
+%   Matrix-vector form:
+%     P - N-by-M matrix of polynomial coefficients.
+%         Each row corresponds to one delay term.
+%         By default, coefficients are ordered from highest power to constant
+%         term. Set 'powerOrder' to 'ascending' if coefficients are stored as
+%         [a0 a1 ... a_n].
+%     D - N-by-1 vector of delay values. Delays should be nonnegative and at
+%         least one delay should be 0.
+%
+%   The quasi-polynomial is interpreted as
+%     Q(s) = sum_k p_k(s) * exp(-D(k)*s)
+%   where p_k(s) is defined by the coefficient row in P.
+%
+%   Function-handle form is also supported:
+%     Fun - callable MATLAB function that evaluates the target function.
+%   This mode is useful for general analytic functions, but for quasi-
+%   polynomials the matrix-vector form is recommended.
+%
+%   Legacy positional arguments:
+%     e  - target accuracy. If e = -1, the default is chosen automatically.
+%     ds - grid step. If ds = -1, the step is chosen automatically.
+%     gr - visualization flag. Use gr = 1 to enable plots; gr = 0 disables
+%          visualization.
+%
+%   Name-value options:
+%     'powerOrder'               - 'descending' (default) or 'ascending'
+%     'verbose'                  - true/false, print progress information
+%     'maxGridSize'              - grid memory threshold in bytes, default 64e6
+%     'useNewtonMethod'          - true/false, enable Newton refinement
+%     'newtonMethodMaxIter'      - maximum Newton iterations, default 20
+%     'newtonMethodTol'          - Newton stopping tolerance, default 1e-6
+%     'useMultiplicityHeuristic' - true/false, estimate root multiplicities
+%     'searchMaxNodes'           - maximum number of tree nodes, default 100
+%     'searchStrategy'           - 'BFS' (default) or 'DFS'
+%
+%   If Region is empty in matrix-vector mode, QPmR estimates the search region
+%   automatically using the region heuristic.
+%
+%   Outputs:
+%     R - computed zeros of the quasi-polynomial. NaN indicates failure.
+%     Y - structure with summary information:
+%         Y.zeros        - computed zeros
+%         Y.zeros0       - initial zero estimates before Newton refinement
+%         Y.multiplicity - estimated multiplicities of computed zeros
+%         Y.flag         - correctness flag (1 = verified, 0 = failed check,
+%                          -1 = Newton/grid failure)
+%         Y.accuracy     - accuracy estimate of the computed zeros
+%         Y.function     - quasi-polynomial in function-handle form
+%         Y.dfunction    - derivative in function-handle form
+%         Y.region       - final search region
+%         Y.solved_leafs - solved search nodes
+%         Y.unsolved_leafs - unsolved search nodes
+%         Y.ctx          - internal context used by the solver
+%
+%   For matrix-vector input, Y also contains delay-distribution-diagram data
+%   used by the spectral visualization.
+%
+%   Example:
+%     Region = [];
+%     P = [1 0; 1 1; 0 1];
+%     D = [0; 1; 2];
+%     [R, Y] = QPmR(Region, P, D, -1, -1, 1, 'verbose', true);
+%
+% QPmR V3 (June 2026)
+% Created by Adam Peichl and Tomas Vyhlidal, CTU in Prague.
+% For more examples and documentation, see the QPmR GitHub repository:
+% https://github.com/LockeErasmus/qpmr-matlab
+% For the older versions of QPmR algorithm, see
+% https://control.fs.cvut.cz/sw/qpmr
 
-
-
-% -----------------------
 % --- Parse arguments ---
-% -----------------------
-
-% We want to keep compatiblity such that everything that was running in
+% We want to keep compatibility such that everything that was running in
 % previous version of QPmR version from 2012 should run in the same way
 
 if isa(varargin{1}, 'function_handle')
     mode = "callable";
-    func = varargin{1}; % TODO
+    func = varargin{1};
     % for function handle, region has to be specified
     if ~(isnumeric(region) && isreal(region) && isvector(region) && numel(region) == 4 && region(1) < region(2) && region(3) < region(4))
         error("In the case of function handle, region has to be defined as valid rectangle in complex plane")
@@ -26,31 +105,26 @@ elseif isnumeric(varargin{1}) && numel(varargin) >= 2 && isnumeric(varargin{2})
     end
     rest = varargin(3:end);
 else
-
     error("Please consult documentation how to properly pass arguments to QPmR")
 end
 
 % We can now use input parser for the `rest` of varargin
 input_parser = inputParser;
 
-% Optional - 3 optional arguments identical to QPmR V1
+% Optional - 3 optional arguments identical to QPmR V2
 addOptional(input_parser, 'e', -1, @(x) (x == -1) || (isreal(x) && isscalar(x) && x > 0) );
 addOptional(input_parser, 'ds', -1, @(x) (x == -1) || (isreal(x) && isscalar(x) && x > 0) );
-addOptional(input_parser, 'gr', 0, @(x) (x == 0) || (x == 1) ); % no bool because of compatibility with V1.0
+addOptional(input_parser, 'gr', 0, @(x) (x == 0) || (x == 1) );
 
-% Additional keyword arguments specific to QPmR V2
+% Additional keyword arguments specific to QPmR V3
 addParameter(input_parser, 'powerOrder', 'descending', ...
     @(x) ischar(x) && any(strcmp(x, {'ascending', 'descending'})));
-
 addParameter(input_parser, 'verbose', false, @(x) islogical(x) && isscalar(x));
-addParameter(input_parser, 'maxGridSize', 16e6, @(x) isreal(x) && isscalar(x) && x >= 16e6);
-
+addParameter(input_parser, 'maxGridSize', 64e6, @(x) isreal(x) && isscalar(x) && x >= 16e6);
 addParameter(input_parser, 'useNewtonMethod', true, @(x) islogical(x) && isscalar(x));
 addParameter(input_parser, 'newtonMethodMaxIter', 20, @(x) mod(x,1) == 0 && isscalar(x) && x > 0);
 addParameter(input_parser, 'newtonMethodTol', 1e-6, @(x) isreal(x) && isscalar(x) && x > 1e-12);
-
 addParameter(input_parser, 'useMultiplicityHeuristic', false, @(x) islogical(x) && isscalar(x));
-
 addParameter(input_parser, 'searchMaxNodes', 100, @(x) mod(x,1) == 0 && isscalar(x) && x > 0)
 addParameter(input_parser, 'searchStrategy', 'BFS', ...
     @(x) ischar(x) && any(strcmp(x, {'DFS', 'BFS'})));
@@ -120,63 +194,126 @@ if mode == "matrix-vector"
         coefs_prime(:, j-1) = coefs_prime(:, j-1) + (j-1) * coefs(:, j);
         coefs_prime(:, j) = coefs_prime(:, j) - delays .* coefs(:, j);
     end
+
+    % prepare functions
+    f = @(s) eval_qp_array(coefs, delays, s);
+    f_prime = @(s) eval_qp_array(coefs_prime, delays_prime, s);
     
     % Solve defaults for `ds`, `e` via heuristic
     if ds == -1
         ds = grid_heuristic(coefs, delays, region);
-        log_func(sprintf('Initial grid step `ds = %g` determined via heuristic', ds))
+        log_func(sprintf('Initial grid step `ds = %g` determined via heuristic', ds));
     end
     if e == -1
         e = min( ds / 1e6, 1e-8); % in V1: e = ds/1e6
     end
     % Solve default for `region` via heuristic
     if isempty(region)
-        log_func('Region was not specified, running heuristic (this can be expensive).')
+        log_func('Region was not specified, running heuristic (this can be expensive).');
         region = region_heuristic(ctx, coefs, delays, 100);
+        log_func(sprintf('Region heuristic found region [%g, %g, %g, %g]', region));
+        
+        % It is possible, that \beta_{max} is very conservative, in such a
+        %  case, we attempt to move it left via argument principle
+        num_points_cutoff = 1e6; % TODO: milion points should be sufficient
+        argp_num_points = max(round(2*(region(2) - region(1) + region(4) - region(3))/ds + 4), 1000);
+
+        if argp_num_points > num_points_cutoff
+            log_func(sprintf('Region heuristic found beta_max = %g, which is very conservative. Attempting to improve it via sliding argument principle check.', region(2)));
+            % region is too large, attempt to lower it via sliding argument principle
+            omega_num_points = 2 * (region(4) - region(3));
+            if omega_num_points > 0.5 * num_points_cutoff
+                % just give up and let user define region manually
+                error('Region heuristic failed, found region is too large. Please pass it manually.')
+            end
+            % We can attempt to make progress
+            beta_step = min((region(2) - region(1))*0.1, (num_points_cutoff - omega_num_points) * ds / 2);
+            beta_strip = [region(2)-beta_step, region(2)];
+            beta_strip_solved = false;
+            for i=1:1:20 % max 20 iterations, should be enough to make significant progress
+                log_func(sprintf('%5d | %6f', ...
+                         i, region(2)));
+                region(2) = beta_strip(2);
+                argp_num_points = max(round(2*(region(2) - region(1) + region(4) - region(3))/ds + 4), 1000);
+                if argp_num_points < 5 * num_points_cutoff % TODO, why 5, seems random
+                    beta_strip_solved = true;
+                    break % succesfull!
+                end
+                [gamma, gamma_prime, a, b] = contour_rectangle(beta_strip(1)-ds, beta_strip(2)+ds, region(3)-ds, region(4)+ds);
+                n_argp = argument_principle(f, f_prime, gamma, gamma_prime, a, b, num_points_cutoff);
+                if round(abs(real(n_argp))) == 0
+                    % good, making progress
+                    beta_strip = beta_strip - beta_step * 0.99; % 0.01 x overlap
+                else
+                    % attempt to half the beta strip, but this is already bad ...
+                    beta_strip(1) = beta_strip(1) + (beta_strip(2) - beta_strip(1)) / 2;
+                end                
+            end
+            if ~beta_strip_solved
+                error('Region heuristic failed after %d iterations while trying to improve beta_max.', i)
+            end
+            
+        end
     end
     % Fill context `ctx` fields
     ctx('e') = e;
     ctx('coefs') = coefs;
     ctx('delays') = delays;
-    f = @(s) eval_qp_array(coefs, delays, s);
     ctx('f') = f;
-    ctx('f_prime') = @(s) eval_qp_array(coefs_prime, delays_prime, s);
+    ctx('f_prime') = f_prime;
     ctx('f_prime_numerical') =  @(s) (f(s+e) - f(s-e)) / e / 2;
 else % mode == "function-handle"
-    error("Not Implemented yet") % TODO
+    % prepare functions
+    f = @(s) arrayfun(func, s); % ensure vectorized evaluation
+    f_prime_numerical = @(s) (f(s+e) - f(s-e)) / 1e-8 / 2;
+    
+    % Region check - in function handle mode, region has to be defined
+    if isempty(region)
+        error("In the case of function handle, region has to be defined!")
+    end
+    % Solve defaults for `ds`, `e` via heuristic
+    if ds == -1
+        warning('Grid step `ds` should be manually defined for funtion handle mode!')
+        num_ds = sqrt((ctx('maxGridSize') / 16) - 1);
+        dsreal = (region(2) - region(1)) / num_ds;
+        dsimag = (region(4) - region(3)) / num_ds;
+        ds = max(dsreal, dsimag);
+        log_func(sprintf('Initial grid step `ds = %g` determined via heuristic', ds));
+    end
+    if e == -1 % in V2: e = ds/1e6
+        e = min( ds / 1e6, 1e-8);
+    end
+    
+    % Fill context `ctx` fields
+    ctx('e') = e;
     ctx('coefs') = [];
     ctx('delays') = [];
-    f = @(s) eval_qp_array(coefs, delays, s);
     ctx('f') = f;
-    ctx('f_prime') = @(s) eval_qp_array(coefs_prime, delays_prime, s);
-    ctx('f_prime_numerical') =  @(s) (f(s+e) - f(s-e)) / 1e-8 / 2;
-    % TODO TODO TODO
+    ctx('f_prime') = f_prime_numerical;
+    ctx('f_prime_numerical') =  f_prime_numerical;
 end
 
 % --- tree search parameters ----
 max_iterations = input_parser.Results.searchMaxNodes;
 search_strategy = input_parser.Results.searchStrategy;
 
-% initialize root node
+% initialize root node and leaf storage
 nodes_to_process(1).region = region;
 nodes_to_process(1).ds = ds;
-
 leafs = [];
-% TODO log HEADER
 
 % === HEADER ===
-log_func(sprintf('%-13s| %-48s| %-48s', '   Progress', 'Region', 'Node'))
-log_func(sprintf('%-6s|%-6s|%-14s|%-14s|%-14s|%-14s|%-14s', ...
-    ' Iter', ' Queue', ' ds', ' Re_min', ' Re_max', ' Im_min', ' Im_max'))
-log_func(sprintf('%s', repmat('-', 1, 100)))
+log_func(sprintf('%5s |%5s | %12s | %12s | %12s | %12s | %12s | %4s | %4s | %6s | %10s |', ...
+    'Iter', 'Queue', 'ds', 'Re_min', 'Re_max', 'Im_min', 'Im_max', 't[s]', 'N', 'Status', 'Message'))
+log_func(sprintf('%s', repmat('-', 1, 125)))
 for i=1:1:max_iterations
     if isempty(nodes_to_process)
         break; % algorithm succesfully finished
     end
     % pop node to solve from queue
-    node = nodes_to_process(1); nodes_to_process(1) = [];
-    % update current node if necessary
-    % TODO
+    node = nodes_to_process(1);
+    nodes_to_process(1) = [];
+    
     tic;
     [node, new_nodes] = qpmr_node(ctx, node); % solve current node
     node.elapsed_time = toc;
@@ -199,26 +336,43 @@ for i=1:1:max_iterations
     node.elapsed_time, numel(node.roots), node.status, node.status_message));
 end
 
-% TODO summary print???
+% TODO: consider nice summary print after the quadtree search
 
 % --- recover solution ---
 if isempty(nodes_to_process) %  algorithm succesfull -> stack leaf.roots
     R = [leafs.roots];
-else % algorithm failed -> keep V1 behaviour
+else % algorithm failed -> keep V2 behaviour
     R = NaN;
 end
-if nargout > 1 % TODO - Y solution TODO
-    Y.zeros = []; % TODO TODO TODO
+if nargout > 1 % TODO - Y solution
+    Y.zeros = [leafs.roots];
+    Y.zeros0 = [leafs.roots0];
+
+    Y.multiplicity = [leafs.multiplicity];
+    
     Y.ctx = ctx;
 
-    Y.function = ctx();
+    Y.function = ctx('f');
+    Y.dfunction = ctx('f_prime');
+    Y.region = region;
+
+    Y.solved_leafs = leafs;
+    Y.unsolved_leafs = nodes_to_process;
 end
 
 % --- delay distribution diagram analysis ---
 if ~isfield(ctx, 'segments') || isnan(ctx('segments'))
-    % wrap in this IF statement to avoid double computation if delay
+    % wrapped in if statement to avoid double computation if delay
     % distribution diagram was already calculated inside region heuristic
-    delay_distribution_diagram(ctx, coefs, delays);
+    if mode == "matrix-vector"
+        delay_distribution_diagram(ctx, coefs, delays);
+    else % mode == "function-handle"
+        log_func('Delay distribution diagram is not supported in function handle mode, skipping analysis.')
+        ctx('segments') = [];
+        ctx('alphas') = [];
+        ctx('degrees') = [];
+        ctx('mask') = [];
+    end
 end
 
 % --- plotting results ---
@@ -282,7 +436,6 @@ if gr == 1
     im_vec = linspace(0.01, region(4), 1000);
     for j = 1:length(segments)
         if any(strcmp(segments(j).type, {'retarded', 'advanced'}))
-            segments(j)
             w = segments(j).unique_abs_w;
             mu = segments(j).mu;
             for i=1:length(w)
@@ -340,6 +493,7 @@ n_argp1 = argument_principle(f, f_prime, gamma, gamma_prime, a, b, argp_num_poin
 if round(abs(real(n_argp1))) == 0
     node.roots0 = [];
     node.roots = [];
+    node.multiplicity = [];
     node.status = 'SOLVED';
     node.status_message = 'ARGP=0';
     unsolved_nodes = [];
@@ -357,6 +511,7 @@ grid_nbytes = ((bmax - bmin) / ds + 1) * ((wmax - wmin) / ds + 1) * 16;
 if grid_nbytes > max_grid_size
     node.roots0 = [];
     node.roots = [];
+    node.multiplicity = [];
     node.status = "FAILED";
     node.status_message = "GRID";
     
@@ -439,6 +594,7 @@ if use_newton_method && ~isempty(roots0)
     if ~newton_method_succesfull
         node.roots0 = roots0;
         node.roots = roots;
+        node.multiplicity = roots_multiplicity;
         node.status = "FAILED";
         node.status_message = "NEWTON-TOL";
         unsolved_nodes(1).ds = ds / 2;
@@ -457,6 +613,7 @@ if ~isempty(roots)
         if any(abs(roots0(mask) - roots) > 2*ds)
             node.roots0 = roots0;
             node.roots = roots;
+            node.multiplicity = roots_multiplicity;
             node.status = "FAILED";
             node.status_message = "NEWTON-DS";
             unsolved_nodes(1).ds = ds / 2;
@@ -475,6 +632,7 @@ if n_argp1 ~= n_expected
     if n_argp2 ~= n_expected
         node.roots0 = roots0;
         node.roots = roots;
+        node.multiplicity = roots_multiplicity;
         node.status = "FAILED";
         node.status_message = "ARGP";
         unsolved_nodes(1).ds = ds / 2;
@@ -487,12 +645,13 @@ end
 if use_multiplicity_heuristic
     for i=1:1:numel(roots)
         expected_mult = roots_multiplicity(i);
-        if expected_mult > 1 % TODO really? or check all?
+        if expected_mult > 1 % Check only roots with multiplicity > 1
             [gamma, gamma_prime, a, b] = contour_circle(roots(i), ds/20);
             argp_m = argument_principle(f, f_prime, gamma, gamma_prime, a, b, max(round(2*pi/ds) + 1, 1000));
             if expected_mult ~= argp_m
                 node.roots0 = roots0;
                 node.roots = roots;
+                node.multiplicity = roots_multiplicity;
                 node.status = "FAILED";
                 node.status_message = "MULTIPLICITY";
                 unsolved_nodes(1).ds = ds / 2;
@@ -506,6 +665,7 @@ end
 % NODE SUCCESFULLY SOLVED - pack solution into node
 node.roots0 = roots0;
 node.roots = roots;
+node.multiplicity = roots_multiplicity;
 node.status = 'SOLVED';
 node.status_message = 'QPMR';
 
@@ -526,10 +686,11 @@ function region = region_heuristic(ctx, coefs, delays, n)
     % assumption: delays are sorted in asceinding order, starting with 0
     % coefs are normalized by the highest power coefficient
    
-    % CASE 1: what if delays == [0]:
-    % TODO
-    % TODO
-    % TODO
+    % Validate delays: expect at least two delays (including tau = 0)
+    delays = delays(:);
+    if isempty(delays) || numel(delays) < 2
+        error('Region heuristic requires at least two delays (including tau=0). Provide delays vector with >= 2 elements.')
+    end
 
     % Form Delay Distribution Diagram
     segments = delay_distribution_diagram(ctx, coefs, delays);
@@ -546,7 +707,6 @@ function region = region_heuristic(ctx, coefs, delays, n)
         spectral_norms = zeros(size(delays));
         spectral_norms(1) = norm( compan(flip(coefs(1, :))) ); % spectral norm of A_0
         for j=2:length(delays)
-            coefs(j,:)
             spectral_norms(j) = norm(flip(coefs(j,:))); % for A_i other then A_0 -> euclidean norm of vector of coefs
         end
         % find crossing of envelope with real axis
@@ -575,7 +735,6 @@ function region = region_heuristic(ctx, coefs, delays, n)
         spectral_norms = zeros(size(delays));
         spectral_norms(1) = norm( compan(flip(coefs(1, :))) ); % spectral norm of A_0
         for j=2:length(delays)
-            coefs(j,:)
             spectral_norms(j) = norm(flip(coefs(j,:))); % for A_i other then A_0 -> euclidean norm of vector of coefs
         end
         
@@ -604,7 +763,6 @@ function region = region_heuristic(ctx, coefs, delays, n)
     else
         error("Region heuristic failed: Advanced segments detected in the quasi-polynomial delay distribution diagram. Please, provide explicitily provide region.")
     end
-
 end
 
 function segments = delay_distribution_diagram(ctx, coefs, delays)
@@ -796,16 +954,12 @@ function result = eval_qp_array(coefs, delays, s)
     result = reshape(result, originalSize);
 end
 
-function [centers, multiplicities] = cluster_roots(x, eps)
+function [centers, multiplicity] = cluster_roots(x, eps)
     % note, roots should be row vector ?
     % assume roots is row vector
     n = numel(x);
     
     % --- Step 1: distance and adjacency matrix ---
-    distance_matrix = abs(x.' - x); % pairwise distances
-    adjacency_mask = distance_matrix < eps;
-    
-    % TODO - pick one
     matrix = x.' - x;
     adjacency_mask = (abs(real(matrix)) < eps) & (abs(imag(matrix)) < eps);
 
@@ -840,35 +994,19 @@ function [centers, multiplicities] = cluster_roots(x, eps)
         end
     end
 
-    % --- Step 3: compute cluster centers and multiplicities ---
+    % --- Step 3: compute cluster centers and multiplicity ---
     centers = zeros(1, cluster_id);
-    multiplicities = zeros(1, cluster_id);
+    multiplicity = zeros(1, cluster_id);
     for i = 1:cluster_id
         cluster_mask = (labels == i);
         centers(i) = mean(x(cluster_mask));
-        multiplicities(i) = sum(cluster_mask);
+        multiplicity(i) = sum(cluster_mask);
     end
 end
 
-
 %% Argument Principle
-% function n = argument_principle(f, f_prime, gamma, gamma_prime, a, b, num_points)
-%     t = linspace(a, b, num_points); % TODO, have edges there
-%     z = gamma(t);
-%     dz = gamma_prime(t);
-%     fz = f(z);
-%     dfz = f_prime(z);
-% 
-%     integrand = zeros(size(fz));
-%     mask = fz~=0;
-%     integrand(mask) = (dfz(mask) ./ fz(mask)) .* dz(mask);
-% 
-%     result = trapz(t, integrand) / (2j * pi);
-%     n = round( abs( real(result) ) );
-% end
-
 function n = argument_principle(f, f_prime, gamma, gamma_prime, a, b, num_points)
-    t = linspace(a, b, num_points); % TODO, have edges there
+    t = linspace(a, b, num_points);
     z = gamma(t);
     dz = gamma_prime(t);
     fz = f(z);
