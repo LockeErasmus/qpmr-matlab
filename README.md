@@ -13,7 +13,7 @@ new solver control.
 This means that you can replace your old `QPmR.m` file with the one
 located at `src/QPmR.m` and just run your old code.
 
-
+https://github.com/user-attachments/assets/1f3c3ab8-cc7f-4891-972c-2919379521e9
 
 ## Implemented Features
 
