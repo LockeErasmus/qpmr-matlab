@@ -13,20 +13,7 @@ new solver control.
 This means that you can replace your old `QPmR.m` file with the one
 located at `src/QPmR.m` and just run your old code.
 
-<table>
-	<tr>
-		<td align="center" width="50%">
-			<a href="docs/maps.png">
-				<img src="docs/maps.png" alt="QPmR maps" width="100%" />
-			</a>
-		</td>
-		<td align="center" width="50%">
-			<a href="docs/region_heuristic.png">
-				<img src="docs/region_heuristic.png" alt="QPmR region heuristic" width="100%" />
-			</a>
-		</td>
-	</tr>
-</table>
+
 
 ## Implemented Features
 
@@ -98,7 +85,7 @@ examples:
 
 - [examples/example01.m](examples/example01.m) - Simple example where roots can be analyticaly validated
 - [examples/example02.m](examples/example02.m) - Complex retarded example
-- [examples/example02.m](examples/example02.m) - Complex neutral example
+- [examples/example03.m](examples/example03.m) - Complex neutral example
 
 ## Credits
 

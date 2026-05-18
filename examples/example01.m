@@ -21,10 +21,10 @@ srcDir   = fullfile(thisDir, '..', 'src');
 addpath(genpath(srcDir))
 
 %% Quasi-polynomial matrix-vector representation
-P = [[0, 1];
-     [1, 0]];
+P = [[1, 0];
+     [0, 1]];
 D = [0; 1];
 
 %% Run the algorithm
 region = []; % original region was [-10, 2, 0, 30]
-[R, Y] = QPmR(region, P, D, -1, -1, 1, 'powerOrder', 'ascending', 'verbose', true);
+[R, Y] = QPmR(region, P, D, -1, -1, 1, 'verbose', true);
