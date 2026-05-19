@@ -87,6 +87,10 @@ examples:
 - [examples/example02.m](examples/example02.m) - Complex retarded example
 - [examples/example03.m](examples/example03.m) - Complex neutral example
 
-## Credits
+## Acknowledgments
 
-This project is based on ... TODO 
+This work was supported by the European Union under the project Robotics and Advanced Industrial Production, reg. no. CZ.02.01.01/00/22_008/0004590; by the project 24-10301S of the Czech Science Foundation.
+
+## License
+
+This package is available under [GNU GPLv3 license](./LICENSE).
