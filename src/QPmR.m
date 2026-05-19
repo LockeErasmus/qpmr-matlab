@@ -58,9 +58,6 @@ function [R, Y] = QPmR(region, varargin)
 %         Y.zeros        - computed zeros
 %         Y.zeros0       - initial zero estimates before Newton refinement
 %         Y.multiplicity - estimated multiplicities of computed zeros
-%         Y.flag         - correctness flag (1 = verified, 0 = failed check,
-%                          -1 = Newton/grid failure)
-%         Y.accuracy     - accuracy estimate of the computed zeros
 %         Y.function     - quasi-polynomial in function-handle form
 %         Y.dfunction    - derivative in function-handle form
 %         Y.region       - final search region
@@ -87,7 +84,6 @@ function [R, Y] = QPmR(region, varargin)
 % --- Parse arguments ---
 % We want to keep compatibility such that everything that was running in
 % previous version of QPmR version from 2012 should run in the same way
-
 if isa(varargin{1}, 'function_handle')
     mode = "callable";
     func = varargin{1};
@@ -924,7 +920,8 @@ function coef = neutral_part(p, delays, x, n)
 end
 
 function cd = safe_upper_bound(coefs, delays, cd0, tol, maxit)
-    coefs_abs = abs(coefs(:)); delays = delays(:);
+    coefs_abs = abs(coefs(:));
+    delays = delays(:);
     f = @(x) transpose(coefs_abs) * exp( -x * delays ) - 1;
     df = @(x) transpose(-delays .* coefs_abs) * exp( -x * delays );
     cd = cd0;
