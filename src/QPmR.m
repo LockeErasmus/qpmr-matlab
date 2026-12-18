@@ -81,6 +81,8 @@ function [R, Y] = QPmR(region, varargin)
 % For the older versions of QPmR algorithm, see
 % https://control.fs.cvut.cz/sw/qpmr
 
+VERSION = '1.0.1'; % bump on every release, see CHANGELOG.md
+
 % --- Parse arguments ---
 % We want to keep compatibility such that everything that was running in
 % previous version of QPmR version from 2012 should run in the same way
@@ -135,6 +137,7 @@ function log_func(msg)
         fprintf('%s\n', msg)
     end
 end
+log_func(sprintf('QPmR V3, version %s', VERSION));
 
 region = region(:)'; % make sure row vector
 ds = input_parser.Results.ds; % default -1
@@ -195,6 +198,12 @@ if mode == "matrix-vector"
     f = @(s) eval_qp_array(coefs, delays, s);
     f_prime = @(s) eval_qp_array(coefs_prime, delays_prime, s);
     
+    % Polynomial (single delay): region from Cauchy bound, |s| < 1 + max|a_i|
+    if isempty(region) && numel(delays) == 1
+        r = 1.1 * (1 + max([abs(coefs(1:end-1)), 0]));
+        region = [-r, r, 0, r];
+        log_func(sprintf('Polynomial detected, region set by Cauchy bound to [%g, %g, %g, %g]', region));
+    end
     % Solve defaults for `ds`, `e` via heuristic
     if ds == -1
         ds = grid_heuristic(coefs, delays, region);
@@ -360,8 +369,13 @@ end
 if ~isfield(ctx, 'segments') || isnan(ctx('segments'))
     % wrapped in if statement to avoid double computation if delay
     % distribution diagram was already calculated inside region heuristic
-    if mode == "matrix-vector"
+    if mode == "matrix-vector" && numel(delays) > 1
         delay_distribution_diagram(ctx, coefs, delays);
+    elseif mode == "matrix-vector" % polynomial (single delay): trivial diagram, one point (0, degree)
+        ctx('segments') = [];
+        ctx('alphas') = 0;
+        ctx('degrees') = size(coefs, 2) - 1;
+        ctx('mask') = true;
     else % mode == "function-handle"
         log_func('Delay distribution diagram is not supported in function handle mode, skipping analysis.')
         ctx('segments') = [];
