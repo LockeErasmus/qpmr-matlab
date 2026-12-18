@@ -94,3 +94,21 @@ This work was supported by the European Union under the project Robotics and Adv
 ## License
 
 This package is available under [GNU GPLv3 license](./LICENSE).
+
+## How to cite?
+
+In published work relying on the use of `QPmR v3 algorithm`, we kindly ask authors to refer to the following [article](https://doi.org/10.1016/j.jocs.2026.103023).
+
+```bibtex
+@article{peichl2026qpmr,
+author = {Peichl, Adam and Vyhl{\'\i}dal, Tom{\'a}{\v{s}}},
+title = {QPmR V3: An enhanced implementation of a quasi-polynomial mapping-based root-finder},
+journal = {Journal of Computational Science},
+volume = {102},
+pages = {103023},
+year = {2027},
+issn = {1877-7503},
+doi = {10.1016/j.jocs.2026.103023},
+url = {https://www.sciencedirect.com/science/article/pii/S1877750326002413}
+}
+```
